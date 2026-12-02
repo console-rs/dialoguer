@@ -120,9 +120,23 @@ impl<T> Input<'_, T> {
         self
     }
 
-    /// Enables or disables an empty input
+    /// Enables or disables submitting empty input.
     ///
-    /// By default, if there is no default value set for the input, the user must input a non-empty string.
+    /// Pressing Enter on an empty input accepts a configured [default](Self::default),
+    /// even when this option is enabled. To offer text that the user can erase
+    /// and submit as an empty string, use [initial text](Self::with_initial_text):
+    ///
+    /// ```no_run
+    /// # use dialoguer::Input;
+    /// # fn main() -> dialoguer::Result<()> {
+    /// let label: String = Input::new()
+    ///     .with_prompt("Label")
+    ///     .with_initial_text("draft")
+    ///     .allow_empty(true)
+    ///     .interact_text()?;
+    /// # Ok(())
+    /// # }
+    /// ```
     pub fn allow_empty(mut self, val: bool) -> Self {
         self.permit_empty = val;
         self
