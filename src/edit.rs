@@ -30,10 +30,11 @@ pub struct Editor {
 }
 
 fn get_default_editor() -> OsString {
-    if let Some(prog) = env::var_os("VISUAL") {
+    // An empty variable names no editor, so fall back as if it were unset.
+    if let Some(prog) = env::var_os("VISUAL").filter(|prog| !prog.is_empty()) {
         return prog;
     }
-    if let Some(prog) = env::var_os("EDITOR") {
+    if let Some(prog) = env::var_os("EDITOR").filter(|prog| !prog.is_empty()) {
         return prog;
     }
     if cfg!(windows) {
@@ -102,11 +103,12 @@ impl Editor {
 
         let s: String = self.editor.clone().into_string().unwrap();
         let (cmd, args) = match shell_words::split(&s) {
-            Ok(mut parts) => {
+            Ok(mut parts) if !parts.is_empty() => {
                 let cmd = parts.remove(0);
                 (cmd, parts)
             }
-            Err(_) => (s, vec![]),
+            // A blank command can't be spawned, which is reported as an error below.
+            _ => (s, vec![]),
         };
 
         let rv = process::Command::new(cmd)
@@ -129,5 +131,37 @@ impl Editor {
         }
 
         Ok(Some(rv))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn blank_executable_is_an_error() {
+        for executable in ["", "  "] {
+            assert!(Editor::new().executable(executable).edit("text").is_err());
+        }
+    }
+
+    #[test]
+    fn empty_editor_variables_are_ignored() {
+        let saved = ["VISUAL", "EDITOR"].map(|var| (var, env::var_os(var)));
+
+        env::set_var("VISUAL", "");
+        env::set_var("EDITOR", "nano");
+        assert_eq!(get_default_editor(), "nano");
+
+        env::set_var("EDITOR", "");
+        let fallback = if cfg!(windows) { "notepad.exe" } else { "vi" };
+        assert_eq!(get_default_editor(), fallback);
+
+        for (var, value) in saved {
+            match value {
+                Some(value) => env::set_var(var, value),
+                None => env::remove_var(var),
+            }
+        }
     }
 }
