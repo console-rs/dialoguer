@@ -1,6 +1,6 @@
 use std::{
     cmp::Ordering,
-    io, iter,
+    io,
     str::FromStr,
     sync::{Arc, Mutex},
 };
@@ -292,6 +292,10 @@ where
     /// Its difference from [`interact`](Self::interact) is that it only allows ascii characters for string,
     /// while [`interact`](Self::interact) allows virtually any character to be used e.g arrow keys.
     ///
+    /// Readline-like editing is supported: Ctrl-U deletes from the cursor to the start of
+    /// the input, Ctrl-W deletes the previous word, and Ctrl-V inserts the next character
+    /// literally (including control characters).
+    ///
     /// The dialog is rendered on stderr.
     pub fn interact_text(self) -> Result<T> {
         self.interact_text_on(&Term::stderr())
@@ -329,45 +333,41 @@ where
             }
             term.flush()?;
 
+            let mut literal_next = false;
             loop {
-                match term.read_key()? {
+                let key = term.read_key()?;
+
+                if literal_next {
+                    literal_next = false;
+                    if let Key::Char(chr) = key {
+                        insert_char(term, &mut chars, &mut position, chr)?;
+                    }
+                    continue;
+                }
+
+                match key {
                     Key::Backspace if position > 0 => {
-                        position -= 1;
-                        chars.remove(position);
-                        let line_size = term.size().1 as usize;
-                        // Case we want to delete last char of a line so the cursor is at the beginning of the next line
-                        if (position + prompt_len) % (line_size - 1) == 0 {
-                            term.clear_line()?;
-                            term.move_cursor_up(1)?;
-                            term.move_cursor_right(line_size + 1)?;
-                        } else {
-                            term.clear_chars(1)?;
+                        delete_prev_char(term, &mut chars, &mut position, prompt_len)?;
+                    }
+                    Key::Char('\x15') => {
+                        // Ctrl-U: kill from the cursor to the start of the input.
+                        while position > 0 {
+                            delete_prev_char(term, &mut chars, &mut position, prompt_len)?;
                         }
-
-                        let tail: String = chars[position..].iter().collect();
-
-                        if !tail.is_empty() {
-                            term.write_str(&tail)?;
-
-                            let total = position + prompt_len + tail.chars().count();
-                            let total_line = total / line_size;
-                            let line_cursor = (position + prompt_len) / line_size;
-                            term.move_cursor_up(total_line - line_cursor)?;
-
-                            term.move_cursor_left(line_size)?;
-                            term.move_cursor_right((position + prompt_len) % line_size)?;
+                    }
+                    Key::Char('\x17') => {
+                        // Ctrl-W: delete the word before the cursor.
+                        let start = previous_word_start(&chars, position);
+                        while position > start {
+                            delete_prev_char(term, &mut chars, &mut position, prompt_len)?;
                         }
-
-                        term.flush()?;
+                    }
+                    Key::Char('\x16') => {
+                        // Ctrl-V: insert the next character literally.
+                        literal_next = true;
                     }
                     Key::Char(chr) if !chr.is_ascii_control() => {
-                        chars.insert(position, chr);
-                        position += 1;
-                        let tail: String =
-                            iter::once(&chr).chain(chars[position..].iter()).collect();
-                        term.write_str(&tail)?;
-                        term.move_cursor_left(tail.chars().count() - 1)?;
-                        term.flush()?;
+                        insert_char(term, &mut chars, &mut position, chr)?;
                     }
                     Key::ArrowLeft if position > 0 => {
                         if (position + prompt_len) % term.size().1 as usize == 0 {
@@ -718,6 +718,74 @@ where
     }
 }
 
+/// Inserts `chr` at the cursor and redraws the rest of the input.
+fn insert_char(
+    term: &Term,
+    chars: &mut Vec<char>,
+    position: &mut usize,
+    chr: char,
+) -> io::Result<()> {
+    chars.insert(*position, chr);
+    *position += 1;
+    let tail: String = chars[*position - 1..].iter().collect();
+    term.write_str(&tail)?;
+    term.move_cursor_left(tail.chars().count() - 1)?;
+    term.flush()?;
+    Ok(())
+}
+
+/// Deletes the character before the cursor and redraws the input.
+fn delete_prev_char(
+    term: &Term,
+    chars: &mut Vec<char>,
+    position: &mut usize,
+    prompt_len: usize,
+) -> io::Result<()> {
+    *position -= 1;
+    chars.remove(*position);
+    let line_size = term.size().1 as usize;
+    // Case we want to delete last char of a line so the cursor is at the beginning of the next line
+    if (*position + prompt_len) % (line_size - 1) == 0 {
+        term.clear_line()?;
+        term.move_cursor_up(1)?;
+        term.move_cursor_right(line_size + 1)?;
+    } else {
+        term.clear_chars(1)?;
+    }
+
+    let tail: String = chars[*position..].iter().collect();
+
+    if !tail.is_empty() {
+        term.write_str(&tail)?;
+
+        let total = *position + prompt_len + tail.chars().count();
+        let total_line = total / line_size;
+        let line_cursor = (*position + prompt_len) / line_size;
+        term.move_cursor_up(total_line - line_cursor)?;
+
+        term.move_cursor_left(line_size)?;
+        term.move_cursor_right((*position + prompt_len) % line_size)?;
+    }
+
+    term.flush()?;
+    Ok(())
+}
+
+/// Returns the index at which the word before `position` starts.
+///
+/// Whitespace is treated as the word separator; whitespace directly before the
+/// cursor is skipped before looking for the start of the word.
+fn previous_word_start(chars: &[char], position: usize) -> usize {
+    let mut start = position;
+    while start > 0 && chars[start - 1].is_whitespace() {
+        start -= 1;
+    }
+    while start > 0 && !chars[start - 1].is_whitespace() {
+        start -= 1;
+    }
+    start
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -738,5 +806,60 @@ mod tests {
             .with_post_completion_text("Name")
             .default("Alice".to_string());
         assert_eq!(input.completion_prompt(), "Name");
+    }
+
+    #[test]
+    fn previous_word_start_finds_word_boundaries() {
+        let chars = |s: &str| s.chars().collect::<Vec<_>>();
+
+        assert_eq!(previous_word_start(&chars("foo bar  "), 9), 4);
+        assert_eq!(previous_word_start(&chars("foo bar"), 7), 4);
+        assert_eq!(previous_word_start(&chars("foo bar"), 5), 4);
+        assert_eq!(previous_word_start(&chars("foo bar"), 4), 0);
+        assert_eq!(previous_word_start(&chars("foo bar"), 3), 0);
+        assert_eq!(previous_word_start(&chars("   "), 3), 0);
+        assert_eq!(previous_word_start(&chars(""), 0), 0);
+        assert_eq!(previous_word_start(&chars("héllo 世界"), 8), 6);
+    }
+
+    #[test]
+    fn insert_and_delete_prev_char_update_buffer() {
+        let term = Term::buffered_stderr();
+        let mut chars = "ac".chars().collect::<Vec<_>>();
+        let mut position = 1;
+
+        insert_char(&term, &mut chars, &mut position, 'b').unwrap();
+        assert_eq!(chars.iter().collect::<String>(), "abc");
+        assert_eq!(position, 2);
+
+        delete_prev_char(&term, &mut chars, &mut position, 0).unwrap();
+        assert_eq!(chars.iter().collect::<String>(), "ac");
+        assert_eq!(position, 1);
+    }
+
+    #[test]
+    fn ctrl_w_style_kill_removes_previous_word() {
+        let term = Term::buffered_stderr();
+        let mut chars = "foo bar  ".chars().collect::<Vec<_>>();
+        let mut position = chars.len();
+
+        let start = previous_word_start(&chars, position);
+        while position > start {
+            delete_prev_char(&term, &mut chars, &mut position, 0).unwrap();
+        }
+
+        assert_eq!(chars.iter().collect::<String>(), "foo ");
+        assert_eq!(position, 4);
+    }
+
+    #[test]
+    fn insert_char_keeps_literal_control_characters() {
+        let term = Term::buffered_stderr();
+        let mut chars = "ab".chars().collect::<Vec<_>>();
+        let mut position = 2;
+
+        insert_char(&term, &mut chars, &mut position, '\x15').unwrap();
+        assert_eq!(chars, vec!['a', 'b', '\x15']);
+        assert_eq!(position, 3);
     }
 }
