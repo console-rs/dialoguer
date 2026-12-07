@@ -28,7 +28,7 @@ dependencies = [
 
 [[package]]
 name = "dialoguer"
-version = "0.12.0"
+version = "0.12.1"
 dependencies = [
  "console",
  "fuzzy-matcher",
