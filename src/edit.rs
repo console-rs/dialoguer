@@ -109,9 +109,9 @@ impl Editor {
 
 impl Default for Editor {
     fn default() -> Self {
-        let editor = if let Some(value) = env::var_os("VISUAL") {
+        let editor = if let Some(value) = env::var_os("VISUAL").filter(|v| !v.is_empty()) {
             value
-        } else if let Some(value) = env::var_os("EDITOR") {
+        } else if let Some(value) = env::var_os("EDITOR").filter(|v| !v.is_empty()) {
             value
         } else if cfg!(windows) {
             "notepad.exe".into()
