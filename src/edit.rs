@@ -29,27 +29,6 @@ pub struct Editor {
     trim_newlines: bool,
 }
 
-impl Default for Editor {
-    fn default() -> Self {
-        let editor = if let Some(value) = env::var_os("VISUAL") {
-            value
-        } else if let Some(value) = env::var_os("EDITOR") {
-            value
-        } else if cfg!(windows) {
-            "notepad.exe".into()
-        } else {
-            "vi".into()
-        };
-
-        Self {
-            editor,
-            extension: ".txt".into(),
-            require_save: true,
-            trim_newlines: true,
-        }
-    }
-}
-
 impl Editor {
     #[deprecated(since = "0.12.1", note = "use `Editor::default()` instead")]
     pub fn new() -> Self {
@@ -125,5 +104,26 @@ impl Editor {
         }
 
         Ok(Some(rv))
+    }
+}
+
+impl Default for Editor {
+    fn default() -> Self {
+        let editor = if let Some(value) = env::var_os("VISUAL") {
+            value
+        } else if let Some(value) = env::var_os("EDITOR") {
+            value
+        } else if cfg!(windows) {
+            "notepad.exe".into()
+        } else {
+            "vi".into()
+        };
+
+        Self {
+            editor,
+            extension: ".txt".into(),
+            require_save: true,
+            trim_newlines: true,
+        }
     }
 }
