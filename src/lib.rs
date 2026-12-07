@@ -35,15 +35,27 @@
 pub use console;
 
 #[cfg(feature = "completion")]
+mod completion;
+#[cfg(feature = "completion")]
 pub use completion::Completion;
+
+#[cfg(feature = "editor")]
+mod edit;
 #[cfg(feature = "editor")]
 pub use edit::Editor;
+
+mod error;
 pub use error::{Error, Result};
+
+#[cfg(feature = "history")]
+mod history;
 #[cfg(feature = "history")]
 pub use history::{BasicHistory, History};
-use paging::Paging;
-pub use validate::{InputValidator, PasswordValidator};
 
+mod paging;
+use paging::Paging;
+
+mod prompts;
 #[cfg(feature = "fuzzy-select")]
 pub use prompts::fuzzy_select::FuzzySelect;
 #[cfg(feature = "password")]
@@ -52,14 +64,7 @@ pub use prompts::{
     confirm::Confirm, input::Input, multi_select::MultiSelect, select::Select, sort::Sort,
 };
 
-#[cfg(feature = "completion")]
-mod completion;
-#[cfg(feature = "editor")]
-mod edit;
-mod error;
-#[cfg(feature = "history")]
-mod history;
-mod paging;
-mod prompts;
 pub mod theme;
+
 mod validate;
+pub use validate::{InputValidator, PasswordValidator};
