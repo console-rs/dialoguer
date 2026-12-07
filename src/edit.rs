@@ -31,13 +31,6 @@ pub struct Editor {
 
 impl Default for Editor {
     fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl Editor {
-    /// Creates a new editor.
-    pub fn new() -> Self {
         let editor = if let Some(value) = env::var_os("VISUAL") {
             value
         } else if let Some(value) = env::var_os("EDITOR") {
@@ -54,6 +47,13 @@ impl Editor {
             require_save: true,
             trim_newlines: true,
         }
+    }
+}
+
+impl Editor {
+    #[deprecated(since = "0.12.1", note = "use `Editor::default()` instead")]
+    pub fn new() -> Self {
+        Self::default()
     }
 
     /// Sets a specific editor executable.
