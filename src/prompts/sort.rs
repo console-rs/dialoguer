@@ -113,7 +113,7 @@ impl Sort<'_> {
 
     /// Enables user interaction and returns the result.
     ///
-    /// The user can order the items with the 'Space' bar and the arrows. On 'Enter' ordered list of the incides of items will be returned.
+    /// The user can order the items with the 'Space' bar and the arrows. On 'Enter' ordered list of the indices of items will be returned.
     /// The dialog is rendered on stderr.
     /// Result contains `Vec<index>` if user hit 'Enter'.
     /// This unlike [`interact_opt`](Self::interact_opt) does not allow to quit with 'Esc' or 'q'.
@@ -124,7 +124,7 @@ impl Sort<'_> {
 
     /// Enables user interaction and returns the result.
     ///
-    /// The user can order the items with the 'Space' bar and the arrows. On 'Enter' ordered list of the incides of items will be returned.
+    /// The user can order the items with the 'Space' bar and the arrows. On 'Enter' ordered list of the indices of items will be returned.
     /// The dialog is rendered on stderr.
     /// Result contains `Some(Vec<index>)` if user hit 'Enter' or `None` if user cancelled with 'Esc' or 'q'.
     ///
