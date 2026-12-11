@@ -114,9 +114,30 @@ impl<'a> Paging<'a> {
 }
 
 fn page_capacity(terminal_rows: u16, max_capacity: Option<usize>) -> usize {
-    // Reserve two rows for the prompt.
+    // Reserve two rows for the prompt, without reducing capacity below one item.
     max_capacity
         .unwrap_or(usize::MAX)
-        .clamp(3, usize::from(terminal_rows))
+        .clamp(3, usize::from(terminal_rows).max(3))
         - 2
+}
+
+#[cfg(test)]
+mod tests {
+    use super::page_capacity;
+
+    #[test]
+    fn short_terminals_keep_one_item_per_page() {
+        for rows in 0..=3 {
+            assert_eq!(page_capacity(rows, None), 1);
+            assert_eq!(page_capacity(rows, Some(2)), 1);
+        }
+    }
+
+    #[test]
+    fn normal_terminal_honors_configured_limit() {
+        assert_eq!(page_capacity(12, None), 10);
+        assert_eq!(page_capacity(12, Some(8)), 6);
+        assert_eq!(page_capacity(12, Some(20)), 10);
+        assert_eq!(page_capacity(12, Some(0)), 1);
+    }
 }
