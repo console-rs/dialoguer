@@ -242,6 +242,7 @@ impl FuzzySelect<'_> {
 
             // Renders all matching items, from best match to worst.
             filtered_list.sort_unstable_by(|(_, s1), (_, s2)| s2.cmp(s1));
+            sel = existing_selection(sel, filtered_list.len());
 
             // Only rendered items contribute to the clear height.
             let mut size_vec = Vec::new();
@@ -395,9 +396,26 @@ impl<'a> FuzzySelect<'a> {
     }
 }
 
+/// Drops a selection that is past the end of the list of matching items, such as a default that
+/// is not an item or one that the initial search text filtered out. Otherwise pressing enter would
+/// index out of range.
+fn existing_selection(sel: Option<usize>, len: usize) -> Option<usize> {
+    sel.filter(|&sel| sel < len)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn existing_selection_drops_out_of_range_index() {
+        assert_eq!(existing_selection(None, 3), None);
+        assert_eq!(existing_selection(Some(0), 3), Some(0));
+        assert_eq!(existing_selection(Some(2), 3), Some(2));
+        assert_eq!(existing_selection(Some(3), 3), None);
+        assert_eq!(existing_selection(Some(7), 3), None);
+        assert_eq!(existing_selection(Some(0), 0), None);
+    }
 
     #[test]
     fn test_clone() {
