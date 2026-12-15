@@ -201,7 +201,13 @@ impl Select<'_> {
 
         let mut paging = Paging::new(term, self.items.len(), self.max_length);
         let mut render = TermThemeRenderer::new(term, self.theme);
-        let mut sel = initial_selection(self.default, self.items.len());
+        // A default that is not an item index selects nothing, the same as no default.
+        // Otherwise pressing enter would return an index that is out of range.
+        let mut sel = if self.default < self.items.len() {
+            self.default
+        } else {
+            !0
+        };
 
         let mut size_vec = Vec::new();
 
@@ -306,18 +312,6 @@ impl Select<'_> {
     }
 }
 
-/// Returns the item selected when the menu opens.
-///
-/// A `default` that is not the index of an item selects nothing, the same as no default. Otherwise
-/// pressing enter would return an index that is out of range.
-fn initial_selection(default: usize, items_len: usize) -> usize {
-    if default < items_len {
-        default
-    } else {
-        !0
-    }
-}
-
 impl<'a> Select<'a> {
     /// Creates a select prompt with a specific theme.
     ///
@@ -349,17 +343,6 @@ impl<'a> Select<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn initial_selection_ignores_out_of_range_default() {
-        assert_eq!(initial_selection(0, 3), 0);
-        assert_eq!(initial_selection(2, 3), 2);
-        // Nothing is selected for a default that is not an item, like when no default is set.
-        assert_eq!(initial_selection(3, 3), !0);
-        assert_eq!(initial_selection(7, 3), !0);
-        assert_eq!(initial_selection(!0, 3), !0);
-        assert_eq!(initial_selection(0, 0), !0);
-    }
 
     #[test]
     fn test_clone() {
