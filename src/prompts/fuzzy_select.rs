@@ -242,6 +242,10 @@ impl FuzzySelect<'_> {
 
             // Renders all matching items, from best match to worst.
             filtered_list.sort_unstable_by(|(_, s1), (_, s2)| s2.cmp(s1));
+            // Drop a selection past the end of the matches, such as a default that is not an
+            // item or one the search text filtered out. Otherwise pressing enter indexes out
+            // of range.
+            sel = sel.filter(|&index| index < filtered_list.len());
 
             // Only rendered items contribute to the clear height.
             let mut size_vec = Vec::new();

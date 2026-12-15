@@ -201,7 +201,13 @@ impl Select<'_> {
 
         let mut paging = Paging::new(term, self.items.len(), self.max_length);
         let mut render = TermThemeRenderer::new(term, self.theme);
-        let mut sel = self.default;
+        // A default that is not an item index selects nothing, the same as no default.
+        // Otherwise pressing enter would return an index that is out of range.
+        let mut sel = if self.default < self.items.len() {
+            self.default
+        } else {
+            !0
+        };
 
         let mut size_vec = Vec::new();
 
