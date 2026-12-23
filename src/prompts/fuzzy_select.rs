@@ -246,6 +246,7 @@ impl FuzzySelect<'_> {
             // item or one the search text filtered out. Otherwise pressing enter indexes out
             // of range.
             sel = sel.filter(|&index| index < filtered_list.len());
+            starting_row = scroll_to_selection(sel, starting_row, visible_term_rows);
 
             // Only rendered items contribute to the clear height.
             let mut size_vec = Vec::new();
@@ -284,12 +285,6 @@ impl FuzzySelect<'_> {
                 (Key::ArrowUp | Key::BackTab, _, _) | (Key::Char('k'), _, true)
                     if !filtered_list.is_empty() =>
                 {
-                    if sel == Some(0) {
-                        starting_row =
-                            filtered_list.len().max(visible_term_rows) - visible_term_rows;
-                    } else if sel == Some(starting_row) {
-                        starting_row -= 1;
-                    }
                     sel = match sel {
                         None => Some(filtered_list.len() - 1),
                         Some(sel) => Some(
@@ -309,11 +304,6 @@ impl FuzzySelect<'_> {
                             Some((sel as u64 + 1).rem(filtered_list.len() as u64) as usize)
                         }
                     };
-                    if sel == Some(visible_term_rows + starting_row) {
-                        starting_row += 1;
-                    } else if sel == Some(0) {
-                        starting_row = 0;
-                    }
                     term.flush()?;
                 }
                 (Key::ArrowLeft, _, _) | (Key::Char('h'), _, true) if cursor > 0 => {
@@ -357,7 +347,6 @@ impl FuzzySelect<'_> {
                     cursor += 1;
                     term.flush()?;
                     sel = Some(0);
-                    starting_row = 0;
                 }
 
                 _ => {}
@@ -399,6 +388,16 @@ impl<'a> FuzzySelect<'a> {
     }
 }
 
+/// Returns the first row to render so that the selected item is visible, scrolling as little
+/// as possible.
+fn scroll_to_selection(sel: Option<usize>, starting_row: usize, visible_rows: usize) -> usize {
+    match sel {
+        Some(sel) if sel < starting_row => sel,
+        Some(sel) if sel >= starting_row + visible_rows => sel + 1 - visible_rows,
+        _ => starting_row,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -416,5 +415,21 @@ mod tests {
         let iterator = items.iter().skip(1);
 
         assert_eq!(FuzzySelect::new().items(iterator).items, &items[1..]);
+    }
+
+    #[test]
+    fn test_scroll_to_selection() {
+        // A default below the first screen, or moving up from no selection to the last item.
+        assert_eq!(scroll_to_selection(Some(20), 0, 5), 16);
+        assert_eq!(scroll_to_selection(Some(39), 0, 5), 35);
+
+        // Moving past either edge scrolls by one row, wrapping jumps to the other end.
+        assert_eq!(scroll_to_selection(Some(21), 16, 5), 17);
+        assert_eq!(scroll_to_selection(Some(15), 16, 5), 15);
+        assert_eq!(scroll_to_selection(Some(0), 35, 5), 0);
+
+        // Nothing to scroll.
+        assert_eq!(scroll_to_selection(Some(18), 16, 5), 16);
+        assert_eq!(scroll_to_selection(None, 0, 5), 0);
     }
 }
