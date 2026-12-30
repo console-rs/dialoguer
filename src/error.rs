@@ -15,7 +15,13 @@ impl fmt::Display for Error {
     }
 }
 
-impl std::error::Error for Error {}
+impl std::error::Error for Error {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::IO(err) => Some(err),
+        }
+    }
+}
 
 impl From<IoError> for Error {
     fn from(err: IoError) -> Self {
@@ -33,5 +39,26 @@ impl From<Error> for IoError {
             // If other error types are added in the future:
             // err => IoError::new(std::io::ErrorKind::Other, err),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Error;
+    use std::{error::Error as _, io};
+
+    #[test]
+    fn io_error_is_available_in_the_source_chain() {
+        let err = Error::from(io::Error::new(
+            io::ErrorKind::NotConnected,
+            "not a terminal",
+        ));
+        let source = err
+            .source()
+            .expect("I/O error should be preserved as the source");
+        let source = source.downcast_ref::<io::Error>().unwrap();
+        assert_eq!(source.kind(), io::ErrorKind::NotConnected);
+        assert_eq!(source.to_string(), "not a terminal");
+        assert!(source.source().is_none());
     }
 }
