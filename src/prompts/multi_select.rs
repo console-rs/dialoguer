@@ -38,6 +38,7 @@ pub struct MultiSelect<'a> {
     report: bool,
     clear: bool,
     max_length: Option<usize>,
+    max_selections: Option<usize>,
     theme: &'a dyn Theme,
 }
 
@@ -84,6 +85,17 @@ impl MultiSelect<'_> {
         // we can show the intended amount of items we need to add two
         // to our value.
         self.max_length = Some(val + 2);
+        self
+    }
+
+    /// Limits how many items can be selected at once.
+    ///
+    /// Defaults to no limit, and zero allows no selections. If more items are
+    /// checked by default, the first checked items in menu order are kept.
+    /// The `a` shortcut fills remaining slots, or clears the selection when
+    /// the limit has been reached. This does not affect the page length.
+    pub fn max_selections(mut self, max: usize) -> Self {
+        self.max_selections = Some(max);
         self
     }
 
@@ -227,7 +239,7 @@ impl MultiSelect<'_> {
             size_vec.push(*size);
         }
 
-        let mut checked: Vec<bool> = self.defaults.clone();
+        let mut selection = Selection::new(self.defaults, self.max_selections);
 
         term.hide_cursor()?;
 
@@ -244,7 +256,7 @@ impl MultiSelect<'_> {
                 .skip(paging.current_page * paging.capacity)
                 .take(paging.capacity)
             {
-                render.multi_select_prompt_item(item, checked[idx], sel == idx)?;
+                render.multi_select_prompt_item(item, selection.checked[idx], sel == idx)?;
             }
 
             term.flush()?;
@@ -275,16 +287,8 @@ impl MultiSelect<'_> {
                         sel = paging.next_page();
                     }
                 }
-                Key::Char(' ') => {
-                    checked[sel] = !checked[sel];
-                }
-                Key::Char('a') => {
-                    if checked.iter().all(|&item_checked| item_checked) {
-                        checked.fill(false);
-                    } else {
-                        checked.fill(true);
-                    }
-                }
+                Key::Char(' ') => selection.toggle(sel),
+                Key::Char('a') => selection.toggle_all(),
                 Key::Escape | Key::Char('q') => {
                     if allow_quit {
                         if self.clear {
@@ -306,7 +310,8 @@ impl MultiSelect<'_> {
 
                     if let Some(ref prompt) = self.prompt {
                         if self.report {
-                            let selections: Vec<_> = checked
+                            let selections: Vec<_> = selection
+                                .checked
                                 .iter()
                                 .enumerate()
                                 .filter_map(|(idx, &checked)| {
@@ -326,7 +331,8 @@ impl MultiSelect<'_> {
                     term.flush()?;
 
                     return Ok(Some(
-                        checked
+                        selection
+                            .checked
                             .into_iter()
                             .enumerate()
                             .filter_map(|(idx, checked)| if checked { Some(idx) } else { None })
@@ -370,7 +376,63 @@ impl<'a> MultiSelect<'a> {
             prompt: None,
             report: true,
             max_length: None,
+            max_selections: None,
             theme,
+        }
+    }
+}
+
+struct Selection {
+    checked: Vec<bool>,
+    count: usize,
+    max: usize,
+}
+
+impl Selection {
+    fn new(mut checked: Vec<bool>, limit: Option<usize>) -> Self {
+        let max = limit.unwrap_or(checked.len()).min(checked.len());
+        let mut count = 0;
+        for item in &mut checked {
+            if *item {
+                if count < max {
+                    count += 1;
+                } else {
+                    *item = false;
+                }
+            }
+        }
+        Self {
+            checked,
+            count,
+            max,
+        }
+    }
+
+    fn toggle(&mut self, index: usize) {
+        if self.checked[index] {
+            self.checked[index] = false;
+            self.count -= 1;
+        } else if self.count < self.max {
+            self.checked[index] = true;
+            self.count += 1;
+        }
+    }
+
+    fn toggle_all(&mut self) {
+        if self.count == self.max {
+            self.checked.fill(false);
+            self.count = 0;
+        } else {
+            let available = self.max - self.count;
+            for item in self
+                .checked
+                .iter_mut()
+                .filter(|item| !**item)
+                .take(available)
+            {
+                *item = true;
+            }
+            self.count = self.max;
         }
     }
 }
@@ -392,5 +454,39 @@ mod tests {
         let iterator = items.iter().skip(1);
 
         assert_eq!(MultiSelect::new().items(iterator).items, &items[1..]);
+    }
+    #[test]
+    fn selection_limit_allows_replacing_a_checked_item() {
+        let mut selection = Selection::new(vec![true, false, true], Some(2));
+        selection.toggle(1);
+        assert_eq!(selection.checked, [true, false, true]);
+        selection.toggle(0);
+        selection.toggle(1);
+        assert_eq!(selection.checked, [false, true, true]);
+    }
+
+    #[test]
+    fn selection_limit_caps_defaults_and_select_all() {
+        let mut selection = Selection::new(vec![false, true, true, true], Some(2));
+        assert_eq!(selection.checked, [false, true, true, false]);
+        selection.toggle_all();
+        assert_eq!(selection.checked, [false, false, false, false]);
+        selection.toggle(3);
+        selection.toggle_all();
+        assert_eq!(selection.checked, [true, false, false, true]);
+    }
+
+    #[test]
+    fn zero_limit_and_unlimited_selection() {
+        let mut zero = Selection::new(vec![true; 3], Some(0));
+        zero.toggle(0);
+        zero.toggle_all();
+        assert_eq!(zero.checked, [false; 3]);
+
+        let mut unlimited = Selection::new(vec![false; 3], None);
+        unlimited.toggle_all();
+        assert_eq!(unlimited.checked, [true; 3]);
+        unlimited.toggle_all();
+        assert_eq!(unlimited.checked, [false; 3]);
     }
 }
