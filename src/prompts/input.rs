@@ -331,20 +331,17 @@ where
             }
             term.flush()?;
 
+            // At a row boundary, writing the last cell and moving to the start
+            // of the next row have the same logical position but different cursors.
+            let mut after_write = true;
             loop {
                 match term.read_key()? {
                     Key::Backspace if position > 0 => {
                         position -= 1;
                         chars.remove(position);
-                        let line_size = term.size().1 as usize;
-                        // Case we want to delete last char of a line so the cursor is at the beginning of the next line
-                        if (position + prompt_len) % (line_size - 1) == 0 {
-                            term.clear_line()?;
-                            term.move_cursor_up(1)?;
-                            term.move_cursor_right(line_size + 1)?;
-                        } else {
-                            term.clear_chars(1)?;
-                        }
+                        let line_size = term.size().1.max(1) as usize;
+                        erase_input_char(term, position + prompt_len, line_size, after_write)?;
+                        after_write = false;
 
                         let tail: String = chars[position..].iter().collect();
 
@@ -369,6 +366,7 @@ where
                             iter::once(&chr).chain(chars[position..].iter()).collect();
                         term.write_str(&tail)?;
                         term.move_cursor_left(tail.chars().count() - 1)?;
+                        after_write = position == chars.len();
                         term.flush()?;
                     }
                     Key::ArrowLeft if position > 0 => {
@@ -379,6 +377,7 @@ where
                             term.move_cursor_left(1)?;
                         }
                         position -= 1;
+                        after_write = false;
                         term.flush()?;
                     }
                     Key::ArrowRight if position < chars.len() => {
@@ -389,6 +388,7 @@ where
                             term.move_cursor_right(1)?;
                         }
                         position += 1;
+                        after_write = false;
                         term.flush()?;
                     }
                     Key::UnknownEscSeq(seq) if seq == vec!['b'] => {
@@ -429,10 +429,14 @@ where
                             position = 0;
                         }
 
+                        after_write = false;
                         term.flush()?;
                     }
                     Key::UnknownEscSeq(seq) if seq == vec!['f'] => {
                         let line_size = term.size().1 as usize;
+                        if position == chars.len() {
+                            continue;
+                        }
                         let find_next_space =
                             chars[position..].iter().position(|c| c.is_whitespace());
 
@@ -476,6 +480,7 @@ where
                             position = chars.len();
                         }
 
+                        after_write = false;
                         term.flush()?;
                     }
                     #[cfg(feature = "completion")]
@@ -491,6 +496,7 @@ where
                                     position += 1;
                                 }
                                 term.write_str(&x)?;
+                                after_write = true;
                                 term.flush()?;
                             }
                         }
@@ -525,6 +531,7 @@ where
                                     position += 1;
                                 }
                                 term.write_str(&previous)?;
+                                after_write = true;
                                 term.flush()?;
                             }
                         }
@@ -564,6 +571,7 @@ where
                                             position += 1;
                                         }
                                         term.write_str(&previous)?;
+                                        after_write = true;
                                     }
                                 }
                             }
@@ -720,9 +728,60 @@ where
     }
 }
 
+fn erase_input_char(term: &Term, offset: usize, width: usize, after_write: bool) -> io::Result<()> {
+    if offset % width != width - 1 {
+        return term.clear_chars(1);
+    }
+
+    let delayed_wrap = cfg!(unix) || term.features().is_msys_tty();
+    if after_write && delayed_wrap {
+        // Cancel the pending wrap without erasing the rest of the row.
+        term.write_str("\r")?;
+    } else {
+        term.clear_line()?;
+        term.move_cursor_up(1)?;
+    }
+    term.move_cursor_right(width - 1)?;
+
+    if delayed_wrap {
+        // Erase at the cursor. clear_chars(1) would move one cell too far left.
+        term.write_str("\x1b[K")
+    } else {
+        // The native Windows console wraps immediately after writing a space.
+        term.write_str(" ")?;
+        term.move_cursor_up(1)?;
+        term.move_cursor_right(width - 1)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn backspace_at_right_margin() {
+        use std::{io::Read, os::unix::net::UnixStream};
+
+        fn erase(width: usize, offset: usize, after_write: bool) -> String {
+            let (mut reader, writer) = UnixStream::pair().unwrap();
+            let term = Term::read_write_pair(reader.try_clone().unwrap(), writer);
+            erase_input_char(&term, offset, width, after_write).unwrap();
+            drop(term);
+            let mut output = String::new();
+            reader.read_to_string(&mut output).unwrap();
+            output
+        }
+
+        // Writing the last column leaves the cursor there until the next character.
+        assert_eq!(erase(8, 7, true), "\r\x1b[7C\x1b[K");
+        assert_eq!(erase(8, 15, true), erase(8, 7, true));
+        // After erasing the first character on the next row, move back up instead.
+        assert_eq!(erase(8, 7, false), "\r\x1b[2K\x1b[1A\x1b[7C\x1b[K");
+        // The penultimate character of the second row is an ordinary backspace.
+        assert_eq!(erase(8, 14, true), erase(8, 6, true));
+        assert_eq!(erase(1, 0, true), "\r\x1b[K");
+    }
 
     #[test]
     fn test_clone() {
