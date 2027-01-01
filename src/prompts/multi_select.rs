@@ -1,4 +1,4 @@
-use std::{io, iter::repeat, ops::Rem};
+use std::{io, ops::Rem};
 
 use console::{Key, Term};
 
@@ -64,14 +64,12 @@ impl MultiSelect<'_> {
     }
 
     /// Sets a defaults for the menu.
+    ///
+    /// This may be called before or after adding items; entries beyond
+    /// the number of items are ignored and missing entries default to
+    /// unchecked.
     pub fn defaults(mut self, val: &[bool]) -> Self {
-        self.defaults = val
-            .to_vec()
-            .iter()
-            .copied()
-            .chain(repeat(false))
-            .take(self.items.len())
-            .collect();
+        self.defaults = val.to_vec();
         self
     }
 
@@ -96,7 +94,11 @@ impl MultiSelect<'_> {
     /// Add a single item to the selector with a default checked state.
     pub fn item_checked<T: ToString>(mut self, item: T, checked: bool) -> Self {
         self.items.push(item.to_string());
-        self.defaults.push(checked);
+        // A default preset via `defaults` for this index takes precedence,
+        // so only record `checked` when no default covers the new item.
+        if self.defaults.len() < self.items.len() {
+            self.defaults.push(checked);
+        }
         self
     }
 
@@ -117,7 +119,9 @@ impl MultiSelect<'_> {
     {
         for (item, checked) in items.into_iter() {
             self.items.push(item.to_string());
-            self.defaults.push(checked);
+            if self.defaults.len() < self.items.len() {
+                self.defaults.push(checked);
+            }
         }
         self
     }
@@ -228,6 +232,7 @@ impl MultiSelect<'_> {
         }
 
         let mut checked: Vec<bool> = self.defaults.clone();
+        checked.resize(self.items.len(), false);
 
         term.hide_cursor()?;
 
@@ -384,6 +389,30 @@ mod tests {
         let multi_select = MultiSelect::new().with_prompt("Select your favorite(s)");
 
         let _ = multi_select.clone();
+    }
+
+    #[test]
+    fn test_defaults_before_items() {
+        let items = ["First", "Second", "Third"];
+        let defaults = [true, false, true];
+        let after = MultiSelect::new().items(&items).defaults(&defaults);
+        let before = MultiSelect::new().defaults(&defaults).items(&items);
+        assert_eq!(before.defaults, after.defaults);
+        assert_eq!(before.defaults, defaults);
+
+        // A shorter defaults list leaves the remaining items unchecked,
+        // whichever order the builder calls are made in.
+        let short_before = MultiSelect::new().defaults(&[true]).items(&items);
+        assert_eq!(short_before.defaults, [true, false, false]);
+
+        // Defaults preset before adding items are not overwritten by the
+        // unchecked state `item` would otherwise record.
+        let preset = MultiSelect::new()
+            .defaults(&[true, true])
+            .item("First")
+            .item_checked("Second", false)
+            .item("Third");
+        assert_eq!(preset.defaults, [true, true, false]);
     }
 
     #[test]
